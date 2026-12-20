@@ -2,7 +2,7 @@
 set -e
 
 APP_NAME="am-rar"
-VERSION="1.0.1"
+VERSION="1.0.2"
 ARCH="all"
 PKG_DIR="/tmp/${APP_NAME}_${VERSION}_${ARCH}"
 OUT_DEB="$(pwd)/${APP_NAME}_${VERSION}_${ARCH}.deb"
@@ -16,7 +16,7 @@ mkdir -p "$PKG_DIR/usr/share/applications"
 mkdir -p "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
 
 # 1. Копируем основной скрипт и иконку
-cp am_rar.py "$PKG_DIR/usr/share/$APP_NAME/am_rar.py"
+cp am_rar.py john_engine.py hashcat_engine.py "$PKG_DIR/usr/share/$APP_NAME/"
 chmod 755 "$PKG_DIR/usr/share/$APP_NAME/am_rar.py"
 
 if [ -f "am-rar.svg" ]; then

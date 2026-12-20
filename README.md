@@ -1,55 +1,56 @@
 **English** | [Русский](README.ru.md)
 
-# AM-Rar (v1.0.1)
+# AM-Rar (v1.0.2)
 
-![Platform](https://img.shields.io/badge/Platform-Linux-0078D6?style=flat-square)
-![Backend](https://img.shields.io/badge/Backend-unrar%20%2F%20RAM--disk-D97706?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-0078D6?style=flat-square)
+![Engines](https://img.shields.io/badge/Engines-Hashcat%20GPU%20%7C%20John%20%7C%20unrar-D97706?style=flat-square)
 ![UI](https://img.shields.io/badge/UI-PyQt6-41CD52?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-6B7280?style=flat-square)
 
-**AM-Rar** is a lightweight native desktop GUI utility for **Linux** designed for high-speed multi-threaded recovery of forgotten **RAR** archive passwords (RAR3 / RAR5) using custom base wordlists, combinatorial rules, and keyboard layout translation.
+**AM-Rar** is a cross-platform desktop GUI utility for **Linux** and **Windows** designed for high-speed recovery of forgotten **RAR** archive passwords (RAR3 / RAR5) using custom wordlists, combinatorial rules, keyboard layout translation, and GPU/CPU mask brute-force.
 
 ![AM-Rar Screenshot](screenshot.png)
 
-## Key Features (v1.0.1)
+## Key Features (v1.0.2)
 
-* **High-Speed RAM Verification:**
-  * Automatically copies the target archive into shared memory (`/dev/shm`) during testing to eliminate disk I/O bottlenecks.
-  * Runs parallel password verification across CPU cores using `ProcessPoolExecutor` with real-time speed (`pairs/s`) and ETA calculation.
-* **Flexible Phrase & Wordlist Generator:**
-  * Combines base words by count (`min` to `max` words per password) with joined or space-separated formatting.
-  * Supports optional word repetition, first-letter capitalization, and strict character length filtering.
-* **Smart Keyboard Layout Translation:**
-  * Automatically converts Cyrillic words to English (`qwerty`) keyboard layout or tests both original and translated variants separately.
-* **Bilingual Native Desktop UI (EN / RU):**
-  * Built with **PyQt6** for seamless integration with KDE Plasma / Wayland and other Linux desktop environments.
-  * Instant one-click UI language switching (`EN / RU`) with automatic system locale detection and persistent settings.
-  * Built-in dictionary editor with one-click saving to `~/AM-RAR/my_words.txt` and clipboard copy for recovered passwords.
+* **Multi-Engine Architecture (GPU & CPU):**
+  * **Hashcat (GPU):** Hardware-accelerated cracking on AMD/NVIDIA GPUs for RAR5 and RAR3-hp archives.
+  * **John the Ripper (CPU):** High-speed multi-core CPU engine via `rar2john` and `--stdin` / `--mask` modes.
+  * **unrar (Standard):** Fallback multi-process engine using RAM-disk (`/dev/shm`) with zero external tool dependencies beyond `unrar`.
+* **Two Recovery Modes:**
+  * **Wordlist & Phrases:** Combines base words by count, supports joined/space-separated formatting, capitalization, word repetition, and Cyrillic-to-English (`qwerty`) keyboard layout translation.
+  * **Brute-Force / Mask:** Character set builder (`a-z`, `A-Z`, `0-9`, special chars) and custom mask support (e.g., `Ivan?d?d?d?d`).
+* **Pause, Session Persistence & Candidate Caching:**
+  * Pause recovery anytime to save exact progress, selected engine, and generated candidate lists to disk for instant resume after restart.
+* **Bilingual Native Desktop UI (EN / RU) & Built-in Help:**
+  * Built with **PyQt6**, featuring instant `EN / RU` language switching and an integrated Help dialog with dependency setup guides.
 
 ## Download & Installation
 
-Ready-to-install `.deb` (Ubuntu / Kubuntu / Debian) and `.rpm` (Fedora / openSUSE / ALT Linux) packages are available on the [Releases](https://https://github.com/releases) page.
+Ready-to-install packages for Linux (`.deb`, `.rpm`) and a standalone Windows executable (`.exe` with bundled `UnRAR.exe`) are available on the [Releases](https://https://github.com/releases) page.
 
 * **Ubuntu / Kubuntu / Debian:**
   ```bash
-  sudo apt install ./am-rar_1.0.1_all.deb
+  sudo apt install ./am-rar_1.0.2_all.deb
   ```
 * **Fedora / openSUSE / ALT Linux:**
   ```bash
-  sudo dnf install ./am-rar-1.0.1-1.noarch.rpm
+  sudo dnf install ./am-rar-1.0.2-1.noarch.rpm
   ```
+* **Windows (x64):**
+  Download `AM-Rar-windows-x64.exe` from Releases and run it directly. *(Optional: place `hashcat` or `john` binaries in the same folder for GPU/CPU acceleration).*
 
-## Build from Source
+## Optional Acceleration Dependencies (Linux)
 
-Install dependencies (`python3`, `python3-pyqt6`, `unrar`) and build a local `.deb` package:
-
-```bash
-git clone https://https://github.com.git
-cd AM-Rar
-chmod +x build_deb.sh
-./build_deb.sh
-sudo dpkg -i am-rar_1.0.1_all.deb
-```
+* **Ubuntu / Kubuntu / Debian:**
+  ```bash
+  sudo apt update && sudo apt install -y hashcat
+  sudo snap install john-the-ripper
+  ```
+* **Fedora / openSUSE / ALT Linux:**
+  ```bash
+  sudo dnf install -y hashcat john
+  ```
 
 ## Legal Disclaimer
 
