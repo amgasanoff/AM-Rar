@@ -143,11 +143,8 @@ jobs:
       - name: Build Windows EXE
         shell: pwsh
         run: |
-          $iconArg = if (Test-Path "am-rar.ico") { "--icon=am-rar.ico" } else { "" }
-          $addIcon = if (Test-Path "am-rar.ico") { "--add-data=am-rar.ico;." } else { "" }
           pyinstaller --noconfirm --onefile --windowed `
             --name "AM-Rar-windows-x64" `
-            $iconArg $addIcon `
             --add-binary "UnRAR.exe;." `
             am_rar.py
 
