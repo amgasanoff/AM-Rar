@@ -134,23 +134,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install PyQt6 pyinstaller pillow svglib reportlab
 
-      - name: Convert SVG icon to ICO
-        shell: python
-        run: |
-          import os
-          from svglib.svglib import svg2rlg
-          from reportlab.graphics import renderPM
-          from PIL import Image
-          if os.path.exists("am-rar.svg"):
-              drawing = svg2rlg("am-rar.svg")
-              renderPM.drawToFile(drawing, "am-rar.png", fmt="PNG")
-              img = Image.open("am-rar.png")
-              img.save("am-rar.ico", format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (32, 32)])
-
       - name: Download official UnRAR.exe
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://www.https://rarlab.com" -OutFile "unrarw64.exe"
+          Invoke-WebRequest -Uri "https://rarlab.com/rar/unrarw64.exe" -OutFile "unrarw64.exe"
           Start-Process -FilePath ".\unrarw64.exe" -ArgumentList "-s" -Wait
 
       - name: Build Windows EXE
