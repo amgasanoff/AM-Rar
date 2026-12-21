@@ -129,10 +129,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Generate Windows ICO from SVG
-        shell: pwsh
+      
+      - name: Install dependencies
         run: |
-          magick -background none -density 288 am-rar.svg -define icon:auto-resize=256,128,64,48,32,16 am-rar.ico
+          python -m pip install --upgrade pip
+          pip install PyQt6 pyinstaller
+
+- name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install PyQt6 pyinstaller pillow svglib reportlab
 
       - name: Download official UnRAR.exe
         shell: pwsh
@@ -142,8 +148,7 @@ jobs:
 
       - name: Generate Windows ICO from SVG
         shell: pwsh
-        run: |
-          python -c "from svglib.svglib import svg2rlg; from reportlab.graphics import renderPM; from PIL import Image; drawing = svg2rlg('am-rar.svg'); renderPM.drawToFile(drawing, 'am-rar.png', fmt='PNG', dpi=288); img = Image.open('am-rar.png'); img.save('am-rar.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+        run: magick -background none -density 288 am-rar.svg -define icon:auto-resize=256,128,64,48,32,16 am-rar.ico
 
       - name: Build Windows EXE
         shell: pwsh
