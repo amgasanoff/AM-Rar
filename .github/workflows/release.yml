@@ -140,16 +140,22 @@ jobs:
           Invoke-WebRequest -Uri "https://rarlab.com/rar/unrarw64.exe" -OutFile "unrarw64.exe"
           Start-Process -FilePath ".\unrarw64.exe" -ArgumentList "-s" -Wait
 
+      - name: Generate Windows ICO from SVG
+        shell: pwsh
+        run: |
+          python -c "from svglib.svglib import svg2rlg; from reportlab.graphics import renderPM; from PIL import Image; drawing = svg2rlg('am-rar.svg'); renderPM.drawToFile(drawing, 'am-rar.png', fmt='PNG', dpi=288); img = Image.open('am-rar.png'); img.save('am-rar.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+
       - name: Build Windows EXE
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --console `
+          pyinstaller --noconfirm --onefile --windowed `
             --name "AM-Rar-windows-x64" `
+            --icon "am-rar.ico" `
             --paths . `
             --hidden-import=john_engine `
             --hidden-import=hashcat_engine `
-            --collect-all PyQt6 `
             --add-binary "UnRAR.exe;." `
+            --add-data "am-rar.ico;." `
             am_rar.py
 
       - name: Upload Windows Artifact
