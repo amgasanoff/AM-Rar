@@ -784,6 +784,8 @@ class RarRecoveryApp(QMainWindow):
         self.status_label.setText(self.tr_ui(self.status_key, **self.status_kwargs))
 
     def _refresh_start_button_text(self):
+        if not hasattr(self, "btn_start"):
+            return
         if self.tabs.currentIndex() == 1 and self.has_mask_session:
             self.btn_start.setText(self.tr_ui("btn_resume_mask"))
         elif self.tabs.currentIndex() == 0 and self.saved_offset > 0 and self.saved_total > 0:
