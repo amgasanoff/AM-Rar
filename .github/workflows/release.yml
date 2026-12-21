@@ -143,7 +143,7 @@ jobs:
       - name: Build Windows EXE
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --windowed `
+          pyinstaller --noconfirm --onefile --console `
             --name "AM-Rar-windows-x64" `
             --paths . `
             --hidden-import=john_engine `
