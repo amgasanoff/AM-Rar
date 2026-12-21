@@ -145,6 +145,10 @@ jobs:
         run: |
           pyinstaller --noconfirm --onefile --windowed `
             --name "AM-Rar-windows-x64" `
+            --paths . `
+            --hidden-import=john_engine `
+            --hidden-import=hashcat_engine `
+            --collect-all PyQt6 `
             --add-binary "UnRAR.exe;." `
             am_rar.py
 
