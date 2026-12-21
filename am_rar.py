@@ -1240,9 +1240,19 @@ class RarRecoveryApp(QMainWindow):
 
 
 if __name__ == "__main__":
-    multiprocessing.freeze_support()
-    app = QApplication(sys.argv)
-    app.setDesktopFileName("am-rar")
-    window = RarRecoveryApp()
-    window.show()
-    sys.exit(app.exec())
+    try:
+        multiprocessing.freeze_support()
+        app = QApplication(sys.argv)
+        app.setDesktopFileName("am-rar")
+        window = RarRecoveryApp()
+        window.show()
+        sys.exit(app.exec())
+    except Exception as exc:
+        import traceback
+        err_text = traceback.format_exc()
+        if sys.platform.startswith("win"):
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, err_text, "AM-Rar Startup Error", 0x10)
+        else:
+            sys.stderr.write(err_text + "\n")
+        sys.exit(1)
