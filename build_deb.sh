@@ -2,7 +2,7 @@
 set -e
 
 APP_NAME="am-rar"
-VERSION="1.0.2"
+VERSION="1.0.3"
 ARCH="all"
 PKG_DIR="/tmp/${APP_NAME}_${VERSION}_${ARCH}"
 OUT_DEB="$(pwd)/${APP_NAME}_${VERSION}_${ARCH}.deb"

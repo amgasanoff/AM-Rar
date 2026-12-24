@@ -1,6 +1,6 @@
 **English** | [Русский](README.ru.md)
 
-# AM-Rar (v1.0.2)
+# AM-Rar (v1.0.3)
 
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-0078D6?style=flat-square)
 ![Engines](https://img.shields.io/badge/Engines-Hashcat%20GPU%20%7C%20John%20%7C%20unrar-D97706?style=flat-square)
@@ -11,7 +11,7 @@
 
 ![AM-Rar Screenshot](screenshot.png)
 
-## Key Features (v1.0.2)
+## Key Features (v1.0.3)
 
 * **Multi-Engine Architecture (GPU & CPU):**
   * **Hashcat (GPU):** Hardware-accelerated cracking on AMD/NVIDIA GPUs for RAR5 and RAR3-hp archives.
@@ -31,11 +31,11 @@ Ready-to-install packages for Linux (`.deb`, `.rpm`) and a standalone Windows ex
 
 * **Ubuntu / Kubuntu / Debian:**
   ```bash
-  sudo apt install ./am-rar_1.0.2_all.deb
+  sudo apt install ./am-rar_1.0.3_all.deb
   ```
 * **Fedora / openSUSE / ALT Linux:**
   ```bash
-  sudo dnf install ./am-rar-1.0.2-1.noarch.rpm
+  sudo dnf install ./am-rar-1.0.3-1.noarch.rpm
   ```
 * **Windows (x64):**
   Download `AM-Rar-windows-x64.exe` from Releases and run it directly. *(Optional: place `hashcat` or `john` binaries in the same folder for GPU/CPU acceleration).*
