@@ -229,7 +229,7 @@ class HashcatWorker(QThread):
 
         raw_hash, err = extract_rar_hash(self.r2j_bin, self.archive)
         if not raw_hash:
-            self.error.emit(f"rar2john error: {err}")
+            self.error.emit(err)
             return
 
         hc_hash, hash_mode = prepare_hashcat_target(raw_hash)

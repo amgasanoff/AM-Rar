@@ -69,6 +69,9 @@ def find_john_binaries() -> tuple[str | None, str | None]:
 
 def extract_rar_hash(r2j_bin: str, archive_path: str) -> tuple[str | None, str | None]:
     """Извлекает строку хеша RAR3/RAR5 с помощью rar2john."""
+    # На Windows нормализуем путь: cygwin-сборки rar2john не любят прямые/
+    # смешанные слэши и ведут себя неопределённо на них.
+    archive_path = os.path.normpath(archive_path)
     kwargs = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
     if IS_WINDOWS:
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -80,9 +83,23 @@ def extract_rar_hash(r2j_bin: str, archive_path: str) -> tuple[str | None, str |
             line = line.strip()
             if "$rar3$" in line or "$rar5$" in line or "$RAR3$" in line:
                 return line, None
-        return None, output.strip() or "rar2john не смог извлечь хеш из архива."
+        # Не нашли хеш — показываем диагностику, а не одну фразу.
+        details = "\n".join(l for l in output.splitlines() if l.strip())[:500]
+        err = (
+            f"rar2john не извлёк хеш (код возврата {res.returncode}).\n"
+            f"Бинарник: {r2j_bin}\n"
+            f"Архив: {archive_path}"
+        )
+        if details:
+            err += f"\nВывод rar2john:\n{details}"
+        if IS_WINDOWS:
+            err += (
+                "\nСовет: рядом с rar2john.exe должны лежат DLL из поставки John the Ripper "
+                "(cygwin1.dll и др.) — запустите rar2john.exe из его папки, чтобы проверить."
+            )
+        return None, err
     except Exception as e:
-        return None, str(e)
+        return None, f"{e}\nБинарник: {r2j_bin}\nАрхив: {archive_path}"
 
 
 def build_john_mask(use_lower: bool, use_upper: bool, use_digits: bool, use_special: bool, custom_mask: str) -> str:
@@ -201,7 +218,7 @@ class JohnWorker(QThread):
                     pass
             rar_hash, err = extract_rar_hash(self.r2j_bin, self.archive)
             if not rar_hash:
-                self.error.emit(f"rar2john error: {err}")
+                self.error.emit(err)
                 return
             with open(self.hash_file, "w", encoding="utf-8") as f:
                 f.write(rar_hash + "\n")
