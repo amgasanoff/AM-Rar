@@ -1,8 +1,10 @@
 import os
 import re
 import sys
+import glob
 import time
 import shutil
+import hashlib
 import subprocess
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -10,18 +12,32 @@ from john_engine import extract_rar_hash
 
 IS_WINDOWS = sys.platform.startswith("win")
 
+_SPEED_MULT = {"": 1, "K": 1_000, "M": 1_000_000, "G": 1_000_000_000}
+
 
 def find_hashcat_binary() -> str | None:
-    """Ищет исполняемый файл hashcat в системе или рядом с программой."""
+    """Ищет исполняемый файл hashcat в системе, рядом с программой или в подпапках hashcat-*."""
     names = ("hashcat.exe",) if IS_WINDOWS else ("hashcat",)
-    dirs = []
+    base_dirs = []
     if hasattr(sys, "_MEIPASS"):
-        dirs.append(sys._MEIPASS)
+        base_dirs.append(sys._MEIPASS)
     if getattr(sys, "frozen", False):
-        dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
+        base_dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
     else:
-        dirs.append(os.path.dirname(os.path.abspath(__file__)))
-    if not IS_WINDOWS:
+        base_dirs.append(os.path.dirname(os.path.abspath(__file__)))
+
+    dirs = list(base_dirs)
+    if IS_WINDOWS:
+        # Стандартные места установки: Program Files, LocalAppData, scoop, chocolatey
+        for envvar in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE", "ProgramData"):
+            v = os.environ.get(envvar)
+            if v:
+                dirs.append(v)
+        for bd in base_dirs:
+            for sub in sorted(glob.glob(os.path.join(bd, "hashcat*")), reverse=True):
+                if os.path.isdir(sub):
+                    dirs.append(sub)
+    else:
         dirs.extend(["/usr/bin", "/usr/local/bin", "/snap/bin"])
 
     for d in dirs:
@@ -36,39 +52,44 @@ def find_hashcat_binary() -> str | None:
     return None
 
 
-def prepare_hashcat_target(raw_hash_line: str) -> tuple[str, int]:
-    """Определяет точный режим Hashcat: 13000 (RAR5), 12500 (RAR3-hp), 23700 (RAR3-p Store)."""
-    clean_hash = raw_hash_line.strip()
-    for tag in ("$rar5$", "$rar3$", "$RAR3$"):
-        idx = clean_hash.find(tag)
+def prepare_hashcat_target(raw_hash_line: str) -> tuple[str, int | None]:
+    """Определяет точный режим Hashcat: 13000 (RAR5), 12500 (RAR3-hp), 23700/23800 (RAR3-p).
+
+    Возвращает (хеш, режим). Если режим None — формат не поддерживается Hashcat,
+    нужно использовать движок John the Ripper. Хеш больше НЕ обрезается: rar2john
+    выдаёт цельный хеш, обрезка полей ломала его для hashcat.
+    """
+    clean = raw_hash_line.strip()
+
+    idx = -1
+    for tag in ("$rar5$", "$RAR3$", "$rar3$"):
+        idx = clean.find(tag)
         if idx != -1:
-            sub = clean_hash[idx:]
-            if ":" in sub:
-                sub = sub.split(":", 1)[0]
-            sub = sub.strip()
+            break
 
-            if sub.startswith("$rar5$"):
-                return sub, 13000
-
+    if idx != -1:
+        sub = clean[idx:].strip()
+        if sub.startswith("$rar5$"):
+            return sub, 13000
+        if sub.startswith("$RAR3$"):
             parts = sub.split("*")
-            # $RAR3$*0*... -> RAR3-hp (режим 12500)
-            if len(parts) >= 4 and parts[1] == "0":
-                return "*".join(parts[:4]), 12500
-            # $RAR3$*1*... -> RAR3-p (режим 23700 для несжатых, 23800 для сжатых)
+            # $RAR3$*1*... -> RAR3-p (23700 — plaintext, 23800 — compressed)
             if len(parts) >= 8 and parts[1] == "1":
-                core = "*".join(parts[:8])
-                mode = 23700 if parts[6] == "0" else 23800
-                return core, mode
+                return sub, 23700 if parts[6] == "0" else 23800
             return sub, 12500
+        # Lowercase $rar3$ — старый RAR3, в режимах Hashcat не представлен
+        return sub, None
 
-    if ":" in clean_hash:
-        clean_hash = clean_hash.split(":", 1)[1]
-    return clean_hash.strip(), 12500
+    if ":" in clean:
+        clean = clean.split(":", 1)[1]
+    return clean.strip(), None
+
 
 class HashcatWorker(QThread):
     """Фоновый поток для GPU-перебора через Hashcat (-m 12500 RAR3 / -m 13000 RAR5)."""
     progress = pyqtSignal(int, int, int, int, str)
-    finished = pyqtSignal(object, str, int)
+    # ВАЖНО: переименован из `finished`, чтобы не затенять встроенный сигнал QThread.finished
+    task_done = pyqtSignal(object, str, int)
     error = pyqtSignal(str)
 
     def __init__(
@@ -105,7 +126,11 @@ class HashcatWorker(QThread):
         self.hash_file = os.path.join(self.work_dir, "hc_target.hash")
         self.wordlist_file = os.path.join(self.work_dir, "hc_wordlist.txt")
         self.pot_file = os.path.join(self.work_dir, "hc_found.pot")
-        self.session_name = "am_rar_hc"
+        # Уникальное имя сессии на пару "архив + маска" — исключает resume чужой задачи
+        fp = hashlib.sha1(
+            f"{self.archive}|{self.mode}|{self.mask_pattern}".encode("utf-8", "replace")
+        ).hexdigest()[:10]
+        self.session_name = f"am_hc_{fp}"
 
     def request_stop(self, mode: str):
         self.stop_mode = mode
@@ -118,6 +143,27 @@ class HashcatWorker(QThread):
                 pass
             try:
                 self.proc.terminate()
+            except Exception:
+                pass
+
+    def _cleanup_hashcat_session(self):
+        """Удаляет файлы старой сессии, иначе hashcat abort'ится с
+        'Session-file already exists' при запуске без --restore."""
+        dirs = set()
+        try:
+            dirs.add(os.path.dirname(os.path.abspath(self.hashcat_bin)))
+        except Exception:
+            pass
+        home = os.path.expanduser("~")
+        dirs.add(home)
+        dirs.add(os.path.join(home, ".hashcat"))
+        for d in dirs:
+            try:
+                for p in glob.glob(os.path.join(d, self.session_name + "*")):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
             except Exception:
                 pass
 
@@ -135,16 +181,41 @@ class HashcatWorker(QThread):
                 pass
         return None
 
-    def _parse_speed_to_int(self, speed_str: str) -> int:
-        m = re.search(r"([\d.]+)\s*(H/s|kH/s|MH/s|GH/s)", speed_str)
-        if not m:
-            return 0
-        val = float(m.group(1))
-        unit = m.group(2)
-        mult = {"H/s": 1, "kH/s": 1_000, "MH/s": 1_000_000, "GH/s": 1_000_000_000}.get(unit, 1)
-        return int(val * mult)
+    @staticmethod
+    def _parse_status_line(line: str) -> tuple[int, int, int]:
+        """Толерантно извлекает (speed, cur, tot) из строки статуса hashcat.
+        Работает и с tab-, и с space-разделённым форматом разных версий 6.2.x."""
+        speed = cur = tot = 0
+        tokens = line.split()
+        for i, tok in enumerate(tokens):
+            t = tok.upper()
+            if t.startswith("SPEED") and i + 1 < len(tokens):
+                m = re.search(r"([\d.]+)\s*([KMG]?)", tokens[i + 1])
+                if m:
+                    try:
+                        speed = int(float(m.group(1)) * _SPEED_MULT[m.group(2) or ""])
+                    except ValueError:
+                        pass
+            elif t.startswith("PROGRESS"):
+                val = tokens[i + 1] if i + 1 < len(tokens) else ""
+                if "/" in val:
+                    a, _, b = val.partition("/")
+                    try:
+                        cur, tot = int(a), int(b)
+                    except ValueError:
+                        pass
+                elif val.isdigit():
+                    cur = int(val)
+                    if i + 2 < len(tokens) and tokens[i + 2].isdigit():
+                        tot = int(tokens[i + 2])
+        return speed, cur, tot
 
     def run(self):
+        # Пустой список — не запускаем hashcat вообще
+        if self.mode == "wordlist" and not self.candidates:
+            self.task_done.emit(None, "done", 0)
+            return
+
         if os.path.exists(self.pot_file):
             try:
                 os.remove(self.pot_file)
@@ -157,6 +228,13 @@ class HashcatWorker(QThread):
             return
 
         hc_hash, hash_mode = prepare_hashcat_target(raw_hash)
+        if hash_mode is None:
+            self.error.emit(
+                "Этот формат RAR не поддерживается Hashcat — используйте движок John the Ripper.\n"
+                "This RAR format is not supported by Hashcat — use the John the Ripper engine."
+            )
+            return
+
         with open(self.hash_file, "w", encoding="utf-8") as f:
             f.write(hc_hash + "\n")
 
@@ -174,7 +252,6 @@ class HashcatWorker(QThread):
                 "--status",
                 "--status-timer", "1",
                 "--machine-readable",
-                "-O",
                 self.hash_file,
                 self.wordlist_file,
             ]
@@ -186,10 +263,11 @@ class HashcatWorker(QThread):
                     "--restore",
                 ]
             else:
+                self._cleanup_hashcat_session()
+
                 is_single_token = self.mask_pattern in ("?l", "?u", "?d", "?s", "?a") or (
                     self.mask_pattern.startswith("[") and self.mask_pattern.endswith("]")
                 )
-                # В Hashcat комбинированный класс пишется через -1 ?l?d и ?1
                 if self.mask_pattern.startswith("[") and self.mask_pattern.endswith("]"):
                     charset = self.mask_pattern[1:-1]
                     full_mask = "?1" * self.max_len
@@ -202,7 +280,6 @@ class HashcatWorker(QThread):
                         "--status",
                         "--status-timer", "1",
                         "--machine-readable",
-                        "-O",
                         "--increment",
                         "--increment-min", str(self.min_len),
                         "--increment-max", str(self.max_len),
@@ -221,7 +298,6 @@ class HashcatWorker(QThread):
                         "--status",
                         "--status-timer", "1",
                         "--machine-readable",
-                        "-O",
                         "--increment",
                         "--increment-min", str(self.min_len),
                         "--increment-max", str(self.max_len),
@@ -238,14 +314,14 @@ class HashcatWorker(QThread):
                         "--status",
                         "--status-timer", "1",
                         "--machine-readable",
-                        "-O",
                         self.hash_file,
                         self.mask_pattern,
                     ]
 
         env = os.environ.copy()
-        if not IS_WINDOWS and "RUSTICL_ENABLE" not in env:
-            env["RUSTICL_ENABLE"] = "radeonsi"
+        # RUSTICL_ENABLE больше не форсится: на машинах с NVIDIA/Intel он скрывал
+        # все остальные OpenCL-бэкенды и давал "No devices found".
+        # При необходимости пользователь может задать переменную самостоятельно.
 
         popen_kwargs = {
             "stdin": subprocess.PIPE,
@@ -258,6 +334,10 @@ class HashcatWorker(QThread):
         }
         if IS_WINDOWS:
             popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            # ИСПРАВЛЕНО: было self.hc_bin (не существует) -> AttributeError на Windows
+            hc_dir = os.path.dirname(os.path.abspath(self.hashcat_bin))
+            if os.path.isdir(hc_dir):
+                popen_kwargs["cwd"] = hc_dir
 
         try:
             self.proc = subprocess.Popen(cmd, **popen_kwargs)
@@ -267,6 +347,7 @@ class HashcatWorker(QThread):
 
         done_count = self.start_offset
         last_err_lines = []
+        saw_status = False
         try:
             for raw_line in self.proc.stdout:
                 if self.stop_mode is not None:
@@ -275,30 +356,13 @@ class HashcatWorker(QThread):
                 if not line:
                     continue
 
-                # Парсинг машинного вывода Hashcat (STATUS ...)
-                if line.startswith("STATUS"):
-                    parts = line.split("\t")
-                    speed_val = 0
-                    cur_prog = 0
-                    tot_prog = 0
-                    for i, token in enumerate(parts):
-                        if token == "SPEED" and i + 2 < len(parts):
-                            try:
-                                hashes = float(parts[i + 1])
-                                ms = float(parts[i + 2])
-                                if ms > 0:
-                                    speed_val = int(hashes / (ms / 1000.0))
-                            except ValueError:
-                                pass
-                        elif token == "PROGRESS" and i + 2 < len(parts):
-                            try:
-                                cur_prog = int(parts[i + 1])
-                                tot_prog = int(parts[i + 2])
-                            except ValueError:
-                                pass
+                if "PROGRESS" in line.upper() or "SPEED" in line.upper():
+                    saw_status = True
+                    speed_val, cur_prog, tot_prog = self._parse_status_line(line)
 
                     if self.mode == "wordlist":
-                        done_count = min(total_cands, self.start_offset + cur_prog)
+                        if cur_prog:
+                            done_count = min(total_cands, self.start_offset + cur_prog)
                         eta = int((total_cands - done_count) / max(speed_val, 1))
                         self.progress.emit(done_count, total_cands, speed_val, eta, f"Hashcat GPU (-m {hash_mode})")
                     else:
@@ -320,9 +384,10 @@ class HashcatWorker(QThread):
                     pass
 
         found = self._read_cracked_password()
-        if not found and last_err_lines and self.stop_mode is None:
+        # Если статусных строк не было вовсе, но процесс завершился успешно — это не ошибка
+        if not found and last_err_lines and self.stop_mode is None and not saw_status:
             self.error.emit("Hashcat GPU error:\n" + "\n".join(last_err_lines[:4]))
             return
 
         mode = self.stop_mode if self.stop_mode else "done"
-        self.finished.emit(found, mode, done_count)
+        self.task_done.emit(found, mode, done_count)

@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+import glob
 import time
 import shutil
 import subprocess
@@ -10,23 +11,37 @@ IS_WINDOWS = sys.platform.startswith("win")
 
 
 def find_john_binaries() -> tuple[str | None, str | None]:
-    """Ищет исполняемые файлы john и rar2john в системе (включая Snap в Linux)."""
+    """Ищет исполняемые файлы john и rar2john в системе, рядом с .exe или в подпапках john*/run."""
     if IS_WINDOWS:
         john_names = ("john.exe",)
         r2j_names = ("rar2john.exe",)
         extra_dirs = []
+        # Стандартные места установки: Program Files, LocalAppData, scoop, chocolatey
+        for envvar in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE", "ProgramData"):
+            v = os.environ.get(envvar)
+            if v:
+                extra_dirs.append(v)
+        extra_dirs.append(os.path.expanduser("~/scoop/shims"))
     else:
         john_names = ("john-the-ripper", "john")
         r2j_names = ("john-the-ripper.rar2john", "rar2john")
         extra_dirs = ["/snap/bin", "/usr/local/bin", "/usr/bin", "/usr/sbin"]
 
-    base_dirs = []
+    roots = []
     if hasattr(sys, "_MEIPASS"):
-        base_dirs.append(sys._MEIPASS)
+        roots.append(sys._MEIPASS)
     if getattr(sys, "frozen", False):
-        base_dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
+        roots.append(os.path.dirname(os.path.abspath(sys.executable)))
     else:
-        base_dirs.append(os.path.dirname(os.path.abspath(__file__)))
+        roots.append(os.path.dirname(os.path.abspath(__file__)))
+
+    base_dirs = list(roots)
+    if IS_WINDOWS:
+        for rd in roots:
+            for pattern in ("john*", os.path.join("john*", "run"), "run"):
+                for sub in sorted(glob.glob(os.path.join(rd, pattern)), reverse=True):
+                    if os.path.isdir(sub):
+                        base_dirs.append(sub)
     base_dirs.extend(extra_dirs)
 
     def _locate(names):
@@ -88,7 +103,8 @@ def build_john_mask(use_lower: bool, use_upper: bool, use_digits: bool, use_spec
 class JohnWorker(QThread):
     """Фоновый поток для запуска John the Ripper (режим словаря --stdin или маски --mask)."""
     progress = pyqtSignal(int, int, int, int, str)  # done, total, speed, eta, status_text
-    finished = pyqtSignal(object, str, int)         # found_pwd, mode ("done"|"pause"|"reset"), done_count
+    # ВАЖНО: переименован из `finished`, чтобы не затенять встроенный сигнал QThread.finished
+    task_done = pyqtSignal(object, str, int)         # found_pwd, mode ("done"|"pause"|"reset"), done_count
     error = pyqtSignal(str)
 
     def __init__(
@@ -97,7 +113,7 @@ class JohnWorker(QThread):
         r2j_bin: str,
         archive: str,
         work_dir: str,
-        mode: str = "wordlist",           # "wordlist" или "mask"
+        mode: str = "wordlist",
         candidates: list[str] | None = None,
         start_offset: int = 0,
         mask_pattern: str = "?l?d",
@@ -135,15 +151,18 @@ class JohnWorker(QThread):
                 pass
 
     def _read_cracked_password(self) -> str | None:
-        """Читает найденный пароль из .pot файла или через --show."""
+        """Читает найденный пароль из .pot файла или через --show.
+        Пароль всегда стоит ПОСЛЕДНИМ полем, поэтому берём rsplit (хеш может содержать ':')."""
         if os.path.exists(self.pot_file):
             try:
                 with open(self.pot_file, "r", encoding="utf-8", errors="replace") as f:
                     for line in f:
                         line = line.rstrip("\r\n")
                         if ":" in line:
-                            _, pwd = line.split(":", 1)
-                            if pwd:
+                            _, pwd = line.rsplit(":", 1)
+                            pwd = pwd.strip()
+                            # Отбрасываем служебные строки и "пароль", которым на деле оказался хеш
+                            if pwd and not pwd.startswith("$"):
                                 return pwd
             except Exception:
                 pass
@@ -152,12 +171,17 @@ class JohnWorker(QThread):
         if IS_WINDOWS:
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
-        res = subprocess.run([self.john_bin, f"--pot={self.pot_file}", "--show", self.hash_file], **kwargs)
+        try:
+            res = subprocess.run([self.john_bin, f"--pot={self.pot_file}", "--show", self.hash_file], **kwargs)
+        except Exception:
+            return None
         for line in (res.stdout or "").splitlines():
-            if ":" in line and "password hash cracked" not in line:
-                parts = line.split(":")
-                if len(parts) >= 2 and parts[1]:
-                    return parts[1]
+            if ":" not in line:
+                continue
+            _, pwd = line.rsplit(":", 1)
+            pwd = pwd.strip()
+            if pwd and not pwd.startswith("$"):
+                return pwd
         return None
 
     def run(self):
@@ -239,7 +263,7 @@ class JohnWorker(QThread):
 
         found = self._read_cracked_password()
         mode = self.stop_mode if self.stop_mode else "done"
-        self.finished.emit(found, mode, done_count)
+        self.task_done.emit(found, mode, done_count)
 
     def _run_mask(self, popen_kwargs: dict):
         if self.resume_session and os.path.exists(self.session_prefix + ".rec"):
@@ -330,4 +354,4 @@ class JohnWorker(QThread):
 
         found = self._read_cracked_password()
         mode = self.stop_mode if self.stop_mode else "done"
-        self.finished.emit(found, mode, 0)
+        self.task_done.emit(found, mode, 0)

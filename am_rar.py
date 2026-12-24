@@ -25,9 +25,9 @@ from hashcat_engine import find_hashcat_binary, HashcatWorker
 
 IS_WINDOWS = sys.platform.startswith("win")
 
-RU = "ёйцукенгшщзхъфывапролджэячсмитьбю.ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,"
-EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?"
-TRANS = str.maketrans(RU, EN)
+RU_LOW = "ёйцукенгшщзхъфывапролджэячсмитьбю"
+EN_LOW = "`qwertyuiop[]asdfghjkl;'zxcvbnm,."
+TRANS = str.maketrans(RU_LOW + RU_LOW.upper(), EN_LOW + EN_LOW.upper())
 
 TEXTS = {
     "ru": {
@@ -89,8 +89,16 @@ TEXTS = {
         "warn_title": "Внимание",
         "err_no_file": "Указанный файл архива не найден!",
         "err_no_unrar": "Утилита unrar не найдена в системе!\nУстановите её: sudo apt install unrar",
-        "err_no_john": "John the Ripper (john / rar2john) не найден!\nУстановите: sudo snap install john-the-ripper",
-        "err_no_hc": "Hashcat или rar2john не найдены!\nУстановите: sudo apt install hashcat && sudo snap install john-the-ripper",
+        "not_found": "не найден",
+        "err_missing_tools": "Не найдено: {missing}.\n{hint}",
+        "install_hint": (
+            "Скачайте Hashcat: https://hashcat.net/hashcat/\n"
+            "и John the Ripper Jumbo: https://openwall.info/john/john/downloads.html\n"
+            "Положите hashcat.exe и rar2john.exe (лежит в папке run внутри архива John) "
+            "рядом с AM-Rar.exe — программа найдёт их автоматически, перезапускать не нужно."
+            if sys.platform.startswith("win") else
+            "Установка: sudo apt install hashcat unrar; John: sudo snap install john-the-ripper"
+        ),
         "err_mask_unrar": "Режим масок доступен только для движков Hashcat (GPU) или John the Ripper (CPU).",
         "err_empty": "Список комбинаций пуст. Проверьте слова или фильтры длины.",
         "many_title": "Много вариантов",
@@ -158,8 +166,16 @@ TEXTS = {
         "warn_title": "Warning",
         "err_no_file": "The specified archive file was not found!",
         "err_no_unrar": "The unrar utility was not found!\nInstall it: sudo apt install unrar",
-        "err_no_john": "John the Ripper (john / rar2john) was not found!\nInstall: sudo snap install john-the-ripper",
-        "err_no_hc": "Hashcat or rar2john was not found!\nInstall: sudo apt install hashcat && sudo snap install john-the-ripper",
+        "not_found": "not found",
+        "err_missing_tools": "Not found: {missing}.\n{hint}",
+        "install_hint": (
+            "Download Hashcat: https://hashcat.net/hashcat/\n"
+            "and John the Ripper Jumbo: https://openwall.info/john/john/downloads.html\n"
+            "Place hashcat.exe and rar2john.exe (inside John's run folder) next to AM-Rar.exe — "
+            "they will be detected automatically, no restart needed."
+            if sys.platform.startswith("win") else
+            "Install: sudo apt install hashcat unrar; John: sudo snap install john-the-ripper"
+        ),
         "err_mask_unrar": "Mask brute-force is only supported with Hashcat (GPU) or John the Ripper (CPU).",
         "err_empty": "Candidate list is empty. Check your words or length filters.",
         "many_title": "Many Candidates",
@@ -229,13 +245,19 @@ def get_unrar_binary() -> str | None:
     return None
 
 
-def _pool_init(unrar_bin: str, ram_path: str):
-    global _G_UNRAR, _G_RAM
+_G_STOP = ""
+
+
+def _pool_init(unrar_bin: str, ram_path: str, stop_flag: str):
+    global _G_UNRAR, _G_RAM, _G_STOP
     _G_UNRAR = unrar_bin
     _G_RAM = ram_path
+    _G_STOP = stop_flag
 
 
 def _worker_check(pwd: str):
+    if _G_STOP and os.path.exists(_G_STOP):
+        return None
     kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if IS_WINDOWS:
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -243,9 +265,17 @@ def _worker_check(pwd: str):
     return pwd if res.returncode == 0 else None
 
 
+class EngineCombo(QComboBox):
+    """QComboBox, который пересканирует движки при каждом открытии списка.
+    Нужно, чтобы hashcat.exe / rar2john.exe подхватывались без перезапуска программы."""
+    def showPopup(self):
+        self._scan_hook()
+        super().showPopup()
+
+
 class UnrarWorker(QThread):
     progress = pyqtSignal(int, int, int, int, str)
-    finished = pyqtSignal(object, str, int)
+    task_done = pyqtSignal(object, str, int)  # было finished
     error = pyqtSignal(str)
 
     def __init__(self, unrar_bin: str, archive: str, candidates: list[str], start_offset: int = 0, workers: int = 16):
@@ -257,25 +287,26 @@ class UnrarWorker(QThread):
         self.workers = workers
         self.stop_mode = None
         self.ram_path = get_ram_archive_path()
+        self.stop_flag = self.ram_path + ".stop"
 
     def request_stop(self, mode: str):
         self.stop_mode = mode
-        if IS_WINDOWS:
-            subprocess.run(
-                ["taskkill", "/F", "/IM", "UnRAR.exe"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW
-            )
-        elif shutil.which("pkill"):
-            subprocess.run(
-                ["pkill", "-9", "-f", f"unrar t .* {self.ram_path}"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
+        try:
+            with open(self.stop_flag, "w", encoding="utf-8") as f:
+                f.write(mode)
+        except OSError:
+            pass
 
     def run(self):
         total = len(self.candidates)
         slice_cands = self.candidates[self.start_offset:]
         done_count = self.start_offset
+
+        if os.path.exists(self.stop_flag):
+            try:
+                os.remove(self.stop_flag)
+            except OSError:
+                pass
 
         try:
             shutil.copy2(self.archive, self.ram_path)
@@ -290,16 +321,14 @@ class UnrarWorker(QThread):
             with ProcessPoolExecutor(
                 max_workers=self.workers,
                 initializer=_pool_init,
-                initargs=(self.unrar_bin, self.ram_path)
+                initargs=(self.unrar_bin, self.ram_path, self.stop_flag)
             ) as ex:
                 for idx, res in enumerate(ex.map(_worker_check, slice_cands, chunksize=40), 1):
                     done_count = self.start_offset + idx
                     if self.stop_mode is not None:
-                        ex.shutdown(wait=False, cancel_futures=True)
                         break
                     if res:
                         found = res
-                        ex.shutdown(wait=False, cancel_futures=True)
                         break
                     if idx % 200 == 0 or done_count == total:
                         elapsed = max(time.time() - start_t, 0.01)
@@ -307,13 +336,15 @@ class UnrarWorker(QThread):
                         eta = int((total - done_count) / max(speed, 1))
                         self.progress.emit(done_count, total, speed, eta, self.candidates[done_count - 1])
         finally:
-            if os.path.exists(self.ram_path):
-                try:
-                    os.remove(self.ram_path)
-                except OSError:
-                    pass
+            for p in (self.ram_path, self.stop_flag):
+                if os.path.exists(p):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
             mode = self.stop_mode if self.stop_mode else "done"
-            self.finished.emit(found, mode, done_count)
+            self.task_done.emit(found, mode, done_count)
+
 
 
 class RarRecoveryApp(QMainWindow):
@@ -336,6 +367,7 @@ class RarRecoveryApp(QMainWindow):
         self.saved_total = 0
         self.saved_fingerprint = ""
         self.has_mask_session = False
+        self.mask_session_engine = None
 
         self.status_key = "status_ready"
         self.status_kwargs = {}
@@ -345,6 +377,7 @@ class RarRecoveryApp(QMainWindow):
         self._load_default_words()
         self._load_session_state()
         self._restore_saved_engine()
+        self._update_engine_availability()
         self._apply_translations()
         self._ui_ready = True
 
@@ -389,15 +422,65 @@ class RarRecoveryApp(QMainWindow):
     def _save_lang(self):
         self._write_settings({"lang": self.lang})
 
+    def _rescan_engines(self):
+        self.john_bin, self.r2j_bin = find_john_binaries()
+        self.hc_bin = find_hashcat_binary()
+        self._update_engine_availability()
+
+    def _update_engine_availability(self):
+        model = self.engine_combo.model()
+        unrar_ok = bool(get_unrar_binary())
+        availability = (
+            bool(self.hc_bin and self.r2j_bin),
+            bool(self.john_bin and self.r2j_bin),
+            unrar_ok,
+        )
+        for idx, ok in enumerate(availability):
+            item = model.item(idx)
+            if item is not None:
+                item.setEnabled(ok)
+        cur = self.engine_combo.currentIndex()
+        if cur == -1 or not availability[cur]:
+            for idx, ok in enumerate(availability):
+                if ok:
+                    self.engine_combo.setCurrentIndex(idx)
+                    break
+        nf = self.tr_ui("not_found")
+        self.engine_combo.setToolTip(
+            f"Hashcat: {self.hc_bin or nf}\n"
+            f"rar2john: {self.r2j_bin or nf}\n"
+            f"John: {self.john_bin or nf}\n"
+            f"unrar: {get_unrar_binary() or nf}"
+        )
+
+    def _engine_missing_msg(self, engine: str) -> str | None:
+        if engine == "hashcat":
+            missing = [n for n, ok in (("hashcat", self.hc_bin), ("rar2john", self.r2j_bin)) if not ok]
+        elif engine == "john":
+            missing = [n for n, ok in (("john", self.john_bin), ("rar2john", self.r2j_bin)) if not ok]
+        else:
+            missing = [] if get_unrar_binary() else ["unrar"]
+        if not missing:
+            return None
+        return self.tr_ui("err_missing_tools", missing=", ".join(missing), hint=self.tr_ui("install_hint"))
+
     def _on_engine_changed(self, *args, force=False):
         if not force and not self._ui_ready:
             return
-        if self._ui_ready and self.has_mask_session:
-            self.has_mask_session = False
-            self._refresh_start_button_text()
         eng = self.engine_combo.currentData()
+        if (
+            self._ui_ready
+            and self.has_mask_session
+            and self.mask_session_engine
+            and eng
+            and eng != self.mask_session_engine
+        ):
+            self.has_mask_session = False
+            self.mask_session_engine = None
+            self._refresh_start_button_text()
         if eng:
             self._write_settings({"engine": eng})
+
 
     def _restore_saved_engine(self):
         data = self._read_settings()
@@ -441,7 +524,7 @@ class RarRecoveryApp(QMainWindow):
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo apt update &amp;&amp; sudo apt install -y python3 python3-pyqt6 unrar hashcat<br>sudo snap install john-the-ripper</pre>
             <p><b>Fedora / openSUSE / ALT Linux:</b></p>
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo dnf install -y python3 python3-qt6 unrar hashcat john</pre>
-            <p><b>Windows:</b> В готовом <code>AM-Rar-windows-x64.exe</code> утилита <code>UnRAR.exe</code> уже встроена. Для ускорения через GPU/CPU скачайте архивы <b>Hashcat</b> или <b>John the Ripper</b> и положите их в папку с программой (или добавьте в системный <code>PATH</code>).</p>
+            <p><b>Windows:</b> В готовом <code>AM-Rar-windows-x64.exe</code> утилита <code>UnRAR.exe</code> уже встроена. Для ускорения через GPU/CPU скачайте <a href="https://hashcat.net/hashcat/">Hashcat</a> и <a href="https://openwall.info/john/john/downloads.html">John the Ripper Jumbo</a> и положите <code>hashcat.exe</code> и <code>rar2john.exe</code> (он лежит в папке <code>run</code> внутри архива John) в папку с программой — программа найдёт их автоматически, перезапуск не нужен.</p>
             """
         else:
             title = "Help & Dependencies — AM-Rar"
@@ -465,7 +548,7 @@ class RarRecoveryApp(QMainWindow):
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo apt update &amp;&amp; sudo apt install -y python3 python3-pyqt6 unrar hashcat<br>sudo snap install john-the-ripper</pre>
             <p><b>Fedora / openSUSE / ALT Linux:</b></p>
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo dnf install -y python3 python3-qt6 unrar hashcat john</pre>
-            <p><b>Windows:</b> The prebuilt <code>AM-Rar-windows-x64.exe</code> already bundles <code>UnRAR.exe</code>. To enable GPU/CPU acceleration, download <b>Hashcat</b> or <b>John the Ripper</b> and place them in the app folder (or add to system <code>PATH</code>).</p>
+            <p><b>Windows:</b> The prebuilt <code>AM-Rar-windows-x64.exe</code> already bundles <code>UnRAR.exe</code>. To enable GPU/CPU acceleration, download <a href="https://hashcat.net/hashcat/">Hashcat</a> and <a href="https://openwall.info/john/john/downloads.html">John the Ripper Jumbo</a> and place <code>hashcat.exe</code> and <code>rar2john.exe</code> (inside John's <code>run</code> folder) in the app folder — they are detected automatically, no restart needed.</p>
             """
 
         dlg = QDialog(self)
@@ -526,7 +609,7 @@ class RarRecoveryApp(QMainWindow):
 
         row_eng = QHBoxLayout()
         self.lbl_engine = QLabel()
-        self.engine_combo = QComboBox()
+        self.engine_combo = EngineCombo()
         self.engine_combo.addItem("Hashcat (GPU)", "hashcat")
         self.engine_combo.addItem("John the Ripper (CPU)", "john")
         self.engine_combo.addItem("unrar (CPU)", "unrar")
@@ -539,6 +622,10 @@ class RarRecoveryApp(QMainWindow):
             self.engine_combo.setCurrentIndex(2)
 
         self.engine_combo.currentIndexChanged.connect(self._on_engine_changed)
+        # Повторный поиск движков при открытии списка: если пользователь
+        # положил hashcat.exe / rar2john.exe рядом с программой — они подхватятся без перезапуска
+        self.engine_combo._scan_hook = self._rescan_engines
+        self._update_engine_availability()
 
         row_eng.addWidget(self.lbl_engine)
         row_eng.addWidget(self.engine_combo)
@@ -853,6 +940,7 @@ class RarRecoveryApp(QMainWindow):
             "repeat": self.allow_repeat.isChecked(),
             "layout": self.layout_group.checkedId(),
             "has_mask_session": self.has_mask_session,
+            "mask_session_engine": self.mask_session_engine,
             "tab_index": self.tabs.currentIndex(),
         }
         try:
@@ -866,7 +954,27 @@ class RarRecoveryApp(QMainWindow):
         self.saved_total = 0
         self.saved_fingerprint = ""
         self.has_mask_session = False
-        for p in (self.state_file, self.cache_file, os.path.join(self.work_dir, "john_session.rec")):
+        self.mask_session_engine = None
+
+        files_to_remove = [
+            self.state_file,
+            self.cache_file,
+            os.path.join(self.work_dir, "john_session.rec"),
+            os.path.join(self.work_dir, "john_session.log"),
+        ]
+
+        # Ищем и удаляем файлы сессии Hashcat (в work_dir, папке с hashcat и ~/.hashcat)
+        hc_dirs = [self.work_dir, os.path.expanduser("~/.hashcat"), os.path.expanduser("~/.local/share/hashcat")]
+        if self.hc_bin:
+            hc_dirs.append(os.path.dirname(os.path.abspath(self.hc_bin)))
+
+        for d in hc_dirs:
+            if d and os.path.isdir(d):
+                for fname in os.listdir(d):
+                    if fname.startswith("am_hc") and fname.endswith((".restore", ".log", ".pid")):
+                        files_to_remove.append(os.path.join(d, fname))
+
+        for p in files_to_remove:
             if os.path.exists(p):
                 try:
                     os.remove(p)
@@ -874,9 +982,11 @@ class RarRecoveryApp(QMainWindow):
                     pass
         self._refresh_start_button_text()
 
+
     def _load_session_state(self):
         if os.path.exists(os.path.join(self.work_dir, "john_session.rec")):
             self.has_mask_session = True
+            self.mask_session_engine = self.mask_session_engine or self.engine_combo.currentData()
         if not os.path.exists(self.state_file):
             if self.has_mask_session:
                 self.btn_reset.setEnabled(True)
@@ -884,6 +994,8 @@ class RarRecoveryApp(QMainWindow):
         try:
             with open(self.state_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            if data.get("has_mask_session"):
+                self.has_mask_session = True
             if data.get("engine"):
                 idx = self.engine_combo.findData(data["engine"])
                 if idx != -1:
@@ -968,20 +1080,30 @@ class RarRecoveryApp(QMainWindow):
         return cands
 
     def start_or_resume(self):
+        if not self.custom_mask_edit.text().strip() and not any((
+            self.cb_lower.isChecked(),
+            self.cb_upper.isChecked(),
+            self.cb_digits.isChecked(),
+            self.cb_special.isChecked(),
+        )):
+            QMessageBox.warning(self, self.tr_ui("warn_title"), self.tr_ui("err_empty"))
+            return
+
         archive = self.file_edit.text().strip()
         if not os.path.exists(archive):
             QMessageBox.critical(self, self.tr_ui("err_title"), self.tr_ui("err_no_file"))
             return
 
         is_mask_tab = (self.tabs.currentIndex() == 1)
-        selected_engine = self.engine_combo.currentData()
         self._on_engine_changed(force=True)
+        # Перед запуском ещё раз ищем движки: пользователь мог положить
+        # нужные бинарники рядом с программой уже после её запуска
+        self._rescan_engines()
+        selected_engine = self.engine_combo.currentData()
 
-        if selected_engine == "hashcat" and not (self.hc_bin and self.r2j_bin):
-            QMessageBox.critical(self, self.tr_ui("err_title"), self.tr_ui("err_no_hc"))
-            return
-        if selected_engine == "john" and not (self.john_bin and self.r2j_bin):
-            QMessageBox.critical(self, self.tr_ui("err_title"), self.tr_ui("err_no_john"))
+        missing_msg = self._engine_missing_msg(selected_engine)
+        if missing_msg:
+            QMessageBox.critical(self, self.tr_ui("err_title"), missing_msg)
             return
 
         if is_mask_tab:
@@ -1028,7 +1150,7 @@ class RarRecoveryApp(QMainWindow):
                 )
                 self.worker.progress.connect(self.update_mask_ui)
 
-            self.worker.finished.connect(self.finish_ui)
+            self.worker.task_done.connect(self.finish_ui)
             self.worker.error.connect(self.on_worker_error)
             self.worker.start()
             return
@@ -1127,7 +1249,7 @@ class RarRecoveryApp(QMainWindow):
 
         self.saved_total = total
         self.worker.progress.connect(self.update_ui)
-        self.worker.finished.connect(self.finish_ui)
+        self.worker.task_done.connect(self.finish_ui)
         self.worker.error.connect(self.on_worker_error)
         self.worker.start()
 
@@ -1184,6 +1306,9 @@ class RarRecoveryApp(QMainWindow):
             self.progress.setValue(100 if found else 0)
 
         if found:
+            found_log = os.path.join(self.work_dir, "found.log")
+            with open(found_log, "a", encoding="utf-8") as fl:
+                fl.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} | {self.file_edit.text().strip()} | {found}\n")
             self._clear_session_state()
             if not is_mask:
                 self.progress.setValue(self.progress.maximum())
@@ -1195,6 +1320,7 @@ class RarRecoveryApp(QMainWindow):
         elif mode == "pause":
             if is_mask:
                 self.has_mask_session = True
+                self.mask_session_engine = self.engine_combo.currentData()
                 self._save_session_state(0, 0)
                 self._set_status("status_paused_mask")
             else:
@@ -1235,6 +1361,7 @@ class RarRecoveryApp(QMainWindow):
             self.worker.wait(1500)
             if self.tabs.currentIndex() == 1:
                 self.has_mask_session = True
+                self.mask_session_engine = self.engine_combo.currentData()
                 self._save_session_state(0, 0)
             elif self.saved_offset > 0 and self.saved_total > 0:
                 self._save_session_state(self.saved_offset, self.saved_total)
