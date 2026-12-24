@@ -36,14 +36,13 @@ def find_portable_bins(names: tuple[str, ...], max_depth: int = 4) -> list[str |
 
     Возвращает список путей (по одному на каждое имя, в том же порядке;
     None — если не найдено). Имена файлов ищутся без учёта регистра.
-    Если найдено несколько копий одного файла, приоритет — той, рядом с которой
-    лежат cygwin*.dll (иначе Cython-собранные .exe не запустятся).
     """
     lowered = [n.lower() for n in names]
-    all_matches: list[list[str]] = [[] for _ in names]
+    found: list[str | None] = [None] * len(names)
+    remaining = set(range(len(names)))
 
     def _walk(root: str, depth: int):
-        if depth > max_depth:
+        if depth > max_depth or not remaining:
             return
         try:
             entries = os.scandir(root)
@@ -51,11 +50,14 @@ def find_portable_bins(names: tuple[str, ...], max_depth: int = 4) -> list[str |
             return
         with entries:
             for entry in entries:
+                if not remaining:
+                    return
                 try:
                     if entry.is_file(follow_symlinks=False):
-                        low = entry.name.lower()
-                        if low in lowered:
-                            all_matches[lowered.index(low)].append(entry.path)
+                        idx = lowered.index(entry.name.lower()) if entry.name.lower() in lowered else -1
+                        if idx >= 0 and found[idx] is None:
+                            found[idx] = entry.path
+                            remaining.discard(idx)
                     elif entry.is_dir(follow_symlinks=False) and depth < max_depth:
                         _walk(entry.path, depth + 1)
                 except OSError:
@@ -63,20 +65,4 @@ def find_portable_bins(names: tuple[str, ...], max_depth: int = 4) -> list[str |
 
     for root in app_roots():
         _walk(root, 1)
-
-    def _pick(matches: list[str]) -> str | None:
-        if not matches:
-            return None
-        if len(matches) == 1:
-            return matches[0]
-        # при нескольких копиях выбираем ту, где рядом есть cygwin1.dll
-        for p in matches:
-            d = os.path.dirname(p)
-            try:
-                if any(f.lower().startswith("cygwin") for f in os.listdir(d)):
-                    return p
-            except OSError:
-                pass
-        return matches[0]
-
-    return [_pick(m) for m in all_matches]
+    return found
