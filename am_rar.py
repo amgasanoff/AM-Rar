@@ -25,13 +25,15 @@ from hashcat_engine import find_hashcat_binary, HashcatWorker
 
 IS_WINDOWS = sys.platform.startswith("win")
 
+APP_VERSION = "1.0.3"
+
 RU_LOW = "ёйцукенгшщзхъфывапролджэячсмитьбю"
 EN_LOW = "`qwertyuiop[]asdfghjkl;'zxcvbnm,."
 TRANS = str.maketrans(RU_LOW + RU_LOW.upper(), EN_LOW + EN_LOW.upper())
 
 TEXTS = {
     "ru": {
-        "win_title": "AM-Rar — Восстановление пароля RAR",
+        "win_title": "AM-Rar {version} — Восстановление пароля RAR",
         "grp_archive": "1. Архив RAR и движок проверки",
         "archive_ph": "Выберите архив RAR...",
         "btn_browse": "Выбрать...",
@@ -108,7 +110,7 @@ TEXTS = {
         "lang_btn": "EN"
     },
     "en": {
-        "win_title": "AM-Rar — RAR Password Recovery",
+        "win_title": "AM-Rar {version} — RAR Password Recovery",
         "grp_archive": "1. RAR Archive & Verification Engine",
         "archive_ph": "Select a RAR archive...",
         "btn_browse": "Browse...",
@@ -503,7 +505,7 @@ class RarRecoveryApp(QMainWindow):
 
     def show_help(self):
         if self.lang == "ru":
-            title = "Справка и установка зависимостей — AM-Rar"
+            title = f"Справка и установка зависимостей — AM-Rar v{APP_VERSION}"
             html = """
             <h3>1. Как пользоваться AM-Rar</h3>
             <ul>
@@ -527,7 +529,7 @@ class RarRecoveryApp(QMainWindow):
             <p><b>Windows:</b> В готовом <code>AM-Rar-windows-x64.exe</code> утилита <code>UnRAR.exe</code> уже встроена. Для ускорения через GPU/CPU скачайте <a href="https://hashcat.net/hashcat/">Hashcat</a> и <a href="https://openwall.info/john/john/downloads.html">John the Ripper Jumbo</a> и положите <code>hashcat.exe</code> и <code>rar2john.exe</code> (он лежит в папке <code>run</code> внутри архива John) в папку с программой — программа найдёт их автоматически, перезапуск не нужен.</p>
             """
         else:
-            title = "Help & Dependencies — AM-Rar"
+            title = f"Help & Dependencies — AM-Rar v{APP_VERSION}"
             html = """
             <h3>1. How to Use AM-Rar</h3>
             <ul>
@@ -821,7 +823,7 @@ class RarRecoveryApp(QMainWindow):
         main_layout.addLayout(res_l)
 
     def _apply_translations(self):
-        self.setWindowTitle(self.tr_ui("win_title"))
+        self.setWindowTitle(self.tr_ui("win_title", version=f"v{APP_VERSION}"))
         self.btn_help.setText(self.tr_ui("btn_help"))
         self.btn_lang.setText(self.tr_ui("lang_btn"))
         self.group_file.setTitle(self.tr_ui("grp_archive"))
