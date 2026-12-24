@@ -25,7 +25,7 @@ from hashcat_engine import find_hashcat_binary, HashcatWorker
 
 IS_WINDOWS = sys.platform.startswith("win")
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 
 RU_LOW = "ёйцукенгшщзхъфывапролджэячсмитьбю"
 EN_LOW = "`qwertyuiop[]asdfghjkl;'zxcvbnm,."

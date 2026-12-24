@@ -72,15 +72,32 @@ def extract_rar_hash(r2j_bin: str, archive_path: str) -> tuple[str | None, str |
     kwargs = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace"}
     if IS_WINDOWS:
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        # cwd = папка с rar2john.exe: там же должны лежать cygwin1.dll / cyg*.dll
+        r2j_dir = os.path.dirname(os.path.abspath(r2j_bin))
+        if os.path.isdir(r2j_dir):
+            kwargs["cwd"] = r2j_dir
 
     try:
         res = subprocess.run([r2j_bin, archive_path], **kwargs)
-        output = (res.stdout or "") + "\n" + (res.stderr or "")
+        output = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
         for line in output.splitlines():
             line = line.strip()
             if "$rar3$" in line or "$rar5$" in line or "$RAR3$" in line:
                 return line, None
-        return None, output.strip() or "rar2john не смог извлечь хеш из архива."
+        if not output:
+            hint = ""
+            if IS_WINDOWS:
+                hint = (
+                    "\nПохоже, rar2john.exe не может запуститься: рядом с ним (в той же папке, "
+                    "например JtR\\run) должен лежать cygwin1.dll и cyg*.dll из архива John the Ripper.\n"
+                    "Также удалите возможную СТАРУЮ копию rar2john.exe, лежащую рядом с AM-Rar.exe.\n"
+                    f"Файл: {r2j_bin}"
+                )
+            return None, f"rar2john не выдал вывода (код возврата {res.returncode}).{hint}"
+        first = "\n".join(output.splitlines()[:5])
+        return None, f"rar2john (код возврата {res.returncode}):\n{first}"
+    except FileNotFoundError:
+        return None, f"rar2john не найден или не запускается:\n{r2j_bin}"
     except Exception as e:
         return None, str(e)
 
