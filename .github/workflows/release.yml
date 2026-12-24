@@ -40,7 +40,7 @@ jobs:
           mkdir -p staging/usr/share/applications
           mkdir -p staging/usr/share/icons/hicolor/scalable/apps
 
-          cp am_rar.py john_engine.py hashcat_engine.py staging/usr/share/am-rar/
+          cp am_rar.py engine_paths.py john_engine.py hashcat_engine.py staging/usr/share/am-rar/
           chmod 755 staging/usr/share/am-rar/am_rar.py
 
           if [ -f "am-rar.svg" ]; then

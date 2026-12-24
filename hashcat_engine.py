@@ -9,6 +9,7 @@ import subprocess
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from john_engine import extract_rar_hash
+from engine_paths import find_portable_bins
 
 IS_WINDOWS = sys.platform.startswith("win")
 
@@ -16,8 +17,12 @@ _SPEED_MULT = {"": 1, "K": 1_000, "M": 1_000_000, "G": 1_000_000_000}
 
 
 def find_hashcat_binary() -> str | None:
-    """Ищет исполняемый файл hashcat в системе, рядом с программой или в подпапках hashcat-*."""
+    """Ищет hashcat: рядом с программой, в портативных папках (любые распакованные
+    папки Hashcat рядом с программой) и в системе."""
     names = ("hashcat.exe",) if IS_WINDOWS else ("hashcat",)
+    portable = find_portable_bins(tuple(n.lower() for n in names))
+    if any(portable):
+        return next(p for p in portable if p)
     base_dirs = []
     if hasattr(sys, "_MEIPASS"):
         base_dirs.append(sys._MEIPASS)

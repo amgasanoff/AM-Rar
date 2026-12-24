@@ -96,8 +96,9 @@ TEXTS = {
         "install_hint": (
             "Скачайте Hashcat: https://github.com/hashcat/hashcat/releases\n"
             "и John the Ripper Jumbo: https://github.com/openwall/john-packages/releases\n"
-            "Положите hashcat.exe и rar2john.exe (лежит в папке run внутри архива John) "
-            "рядом с AM-Rar.exe — программа найдёт их автоматически, перезапускать не нужно."
+            "Распакуйте их и положите папки рядом с AM-Rar.exe (имя может быть любым, "
+            "например \"John the Ripper\" и \"hashcat\") — программа сама найдёт внутри "
+            "hashcat.exe и rar2john.exe, перезапускать не нужно."
             if sys.platform.startswith("win") else
             "Установка: sudo apt install hashcat unrar; John: sudo snap install john-the-ripper"
         ),
@@ -173,8 +174,9 @@ TEXTS = {
         "install_hint": (
             "Download Hashcat: https://github.com/hashcat/hashcat/releases\n"
             "and John the Ripper Jumbo: https://github.com/openwall/john-packages/releases\n"
-            "Place hashcat.exe and rar2john.exe (inside John's run folder) next to AM-Rar.exe — "
-            "they will be detected automatically, no restart needed."
+            "Unzip them and place the folders next to AM-Rar.exe (any folder name, e.g. \"John the Ripper\" "
+            "and \"hashcat\") — the app will find hashcat.exe and rar2john.exe inside automatically, "
+            "no restart needed."
             if sys.platform.startswith("win") else
             "Install: sudo apt install hashcat unrar; John: sudo snap install john-the-ripper"
         ),
@@ -526,7 +528,7 @@ class RarRecoveryApp(QMainWindow):
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo apt update &amp;&amp; sudo apt install -y python3 python3-pyqt6 unrar hashcat<br>sudo snap install john-the-ripper</pre>
             <p><b>Fedora / openSUSE / ALT Linux:</b></p>
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo dnf install -y python3 python3-qt6 unrar hashcat john</pre>
-            <p><b>Windows:</b> В готовом <code>AM-Rar-windows-x64.exe</code> утилита <code>UnRAR.exe</code> уже встроена. Для ускорения через GPU/CPU скачайте <a href="https://github.com/hashcat/hashcat/releases">Hashcat</a> и <a href="https://github.com/openwall/john-packages/releases">John the Ripper Jumbo</a> и положите <code>hashcat.exe</code> и <code>rar2john.exe</code> (он лежит в папке <code>run</code> внутри архива John) в папку с программой — программа найдёт их автоматически, перезапуск не нужен.</p>
+            <p><b>Windows:</b> В готовом <code>AM-Rar-windows-x64.exe</code> утилита <code>UnRAR.exe</code> уже встроена. Для ускорения через GPU/CPU скачайте <a href="https://github.com/hashcat/hashcat/releases">Hashcat</a> и <a href="https://github.com/openwall/john-packages/releases">John the Ripper Jumbo</a>, распакуйте их и положите полученные папки рядом с <code>AM-Rar.exe</code> (имя папки может быть любым) — программа сама найдёт внутри <code>hashcat.exe</code> и <code>rar2john.exe</code>, перезапуск не нужен.</p>
             """
         else:
             title = f"Help & Dependencies — AM-Rar v{APP_VERSION}"
@@ -550,7 +552,7 @@ class RarRecoveryApp(QMainWindow):
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo apt update &amp;&amp; sudo apt install -y python3 python3-pyqt6 unrar hashcat<br>sudo snap install john-the-ripper</pre>
             <p><b>Fedora / openSUSE / ALT Linux:</b></p>
             <pre style="background:rgba(128,128,128,0.15); padding:6px; border-radius:4px;">sudo dnf install -y python3 python3-qt6 unrar hashcat john</pre>
-            <p><b>Windows:</b> The prebuilt <code>AM-Rar-windows-x64.exe</code> already bundles <code>UnRAR.exe</code>. To enable GPU/CPU acceleration, download <a href="https://github.com/hashcat/hashcat/releases">Hashcat</a> and <a href="https://github.com/openwall/john-packages/releases">John the Ripper Jumbo</a> and place <code>hashcat.exe</code> and <code>rar2john.exe</code> (inside John's <code>run</code> folder) in the app folder — they are detected automatically, no restart needed.</p>
+            <p><b>Windows:</b> The prebuilt <code>AM-Rar-windows-x64.exe</code> already bundles <code>UnRAR.exe</code>. To enable GPU/CPU acceleration, download <a href="https://github.com/hashcat/hashcat/releases">Hashcat</a> and <a href="https://github.com/openwall/john-packages/releases">John the Ripper Jumbo</a>, unzip them and place the resulting folders next to <code>AM-Rar.exe</code> (any folder name) — the app will find <code>hashcat.exe</code> and <code>rar2john.exe</code> inside automatically, no restart needed.</p>
             """
 
         dlg = QDialog(self)

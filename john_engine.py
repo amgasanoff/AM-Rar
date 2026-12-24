@@ -7,11 +7,14 @@ import shutil
 import subprocess
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from engine_paths import find_portable_bins
+
 IS_WINDOWS = sys.platform.startswith("win")
 
 
 def find_john_binaries() -> tuple[str | None, str | None]:
-    """Ищет исполняемые файлы john и rar2john в системе, рядом с .exe или в подпапках john*/run."""
+    """Ищет john и rar2john: рядом с .exe, в портативных папках (любые распакованные
+    папки John the Ripper рядом с программой) и в системе."""
     if IS_WINDOWS:
         john_names = ("john.exe",)
         r2j_names = ("rar2john.exe",)
@@ -45,6 +48,11 @@ def find_john_binaries() -> tuple[str | None, str | None]:
     base_dirs.extend(extra_dirs)
 
     def _locate(names):
+        # 1) портативные папки рядом с программой: любые распакованные John the Ripper
+        portable = find_portable_bins(tuple(n.lower() for n in names))
+        if any(portable):
+            return next((p for p in portable if p), None)
+        # 2) известные каталоги и система
         for d in base_dirs:
             for n in names:
                 p = os.path.join(d, n)
@@ -207,6 +215,11 @@ class JohnWorker(QThread):
         }
         if IS_WINDOWS:
             popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            # Рабочий каталог = папка с john.exe: там же лежат cygwin*.dll,
+            # чтобы Cython-собранные exe (rar2john.exe) запускались без ошибок.
+            john_dir = os.path.dirname(os.path.abspath(self.john_bin))
+            if os.path.isdir(john_dir):
+                popen_kwargs["cwd"] = john_dir
 
         if self.mode == "wordlist":
             self._run_wordlist(popen_kwargs)

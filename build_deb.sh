@@ -16,7 +16,7 @@ mkdir -p "$PKG_DIR/usr/share/applications"
 mkdir -p "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
 
 # 1. Копируем основной скрипт и иконку
-cp am_rar.py john_engine.py hashcat_engine.py "$PKG_DIR/usr/share/$APP_NAME/"
+cp am_rar.py engine_paths.py john_engine.py hashcat_engine.py "$PKG_DIR/usr/share/$APP_NAME/"
 chmod 755 "$PKG_DIR/usr/share/$APP_NAME/am_rar.py"
 
 if [ -f "am-rar.svg" ]; then
