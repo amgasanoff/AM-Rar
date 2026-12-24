@@ -1,6 +1,6 @@
 [English](README.md) | **Русский**
 
-# AM-Rar (v1.0.4)
+# AM-Rar (v1.0.5)
 
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-0078D6?style=flat-square)
 ![Engines](https://img.shields.io/badge/Engines-Hashcat%20GPU%20%7C%20John%20%7C%20unrar-D97706?style=flat-square)
@@ -11,7 +11,7 @@
 
 ![Скриншот AM-Rar](screenshot.png)
 
-## Основные возможности (v1.0.4)
+## Основные возможности (v1.0.5)
 
 * **Три движка проверки (GPU и CPU):**
   * **Hashcat (Видеокарта / GPU):** аппаратное ускорение на видеокартах AMD/NVIDIA для RAR5 и RAR3 с шифрованием заголовков (`-hp`).
@@ -31,11 +31,11 @@
 
 * **Ubuntu / Kubuntu / Debian:**
   ```bash
-  sudo apt install ./am-rar_1.0.4_all.deb
+  sudo apt install ./am-rar_1.0.5_all.deb
   ```
 * **Fedora / openSUSE / ALT Linux:**
   ```bash
-  sudo dnf install ./am-rar-1.0.4-1.noarch.rpm
+  sudo dnf install ./am-rar-1.0.5-1.noarch.rpm
   ```
 * **Windows (x64):**
   Скачайте `AM-Rar-windows-x64.exe` из раздела Releases и запустите. *(По желанию: положите в ту же папку файлы `hashcat` или `john` для ускорения перебора).*
